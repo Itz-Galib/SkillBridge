@@ -1,5 +1,7 @@
 FROM node:20-alpine AS build
 WORKDIR /app
+ARG VITE_GOOGLE_CLIENT_ID
+ENV VITE_GOOGLE_CLIENT_ID=${VITE_GOOGLE_CLIENT_ID}
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 # frontend/.dockerignore keeps host node_modules/dist out of this copy.

@@ -46,7 +46,10 @@ services:
     # start.sh (the image CMD) seeds the GraphRAG question bank idempotently,
     # then launches uvicorn on :8000.
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
     depends_on:
       backend:
         condition: service_healthy

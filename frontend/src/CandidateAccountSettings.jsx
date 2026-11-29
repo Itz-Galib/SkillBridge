@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "./api.js";
 import { useT } from "./i18n.js";
+import GoogleSignInButton from "./GoogleSignInButton.jsx";
 
 /**
  * Candidate account actions shown under Settings. Changing a password always
@@ -18,6 +19,9 @@ export default function CandidateAccountSettings({ st, onEditProfile }) {
   const [resetBusy, setResetBusy] = useState(false);
   const [resetNotice, setResetNotice] = useState("");
   const [resetLink, setResetLink] = useState("");
+  const [googleLinked, setGoogleLinked] = useState(Boolean(st.user?.google_linked));
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [googleError, setGoogleError] = useState("");
   const mismatch = Boolean(confirmPassword) && confirmPassword !== newPassword;
 
   const changePassword = async (event) => {
@@ -67,6 +71,19 @@ export default function CandidateAccountSettings({ st, onEditProfile }) {
     }
   };
 
+  const linkGoogle = async (credential) => {
+    setGoogleError("");
+    setGoogleBusy(true);
+    try {
+      await api("/auth/google/link", { method: "POST", body: { credential } });
+      setGoogleLinked(true);
+    } catch (x) {
+      setGoogleError(x.message || t("error"));
+    } finally {
+      setGoogleBusy(false);
+    }
+  };
+
   return (
     <section className="sec-panel candidate-settings">
       {toast && (
@@ -94,6 +111,21 @@ export default function CandidateAccountSettings({ st, onEditProfile }) {
           </button>
         </div>
         <p className="muted">{t("settingsProfileHelp")}</p>
+      </div>
+
+      <div className="card">
+        <div className="sec-row">
+          <div>
+            <strong>{t("settingsGoogleTitle")}</strong>
+            <small>{t("settingsGoogleHelp")}</small>
+          </div>
+        </div>
+        {googleLinked ? (
+          <p className="note" role="status">{t("settingsGoogleLinked")}</p>
+        ) : (
+          <GoogleSignInButton onCredential={linkGoogle} disabled={googleBusy} />
+        )}
+        {googleError && <p className="err" role="alert">{googleError}</p>}
       </div>
 
       <div className="card">

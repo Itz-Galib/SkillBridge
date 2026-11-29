@@ -936,6 +936,12 @@ button:disabled, input:disabled, select:disabled, textarea:disabled { cursor: no
 .sb-auth-legal{margin-top:19px;padding-top:15px;color: var(--ds-text-muted);font-size:12px}
 .sb-auth-note{margin-top:18px;color: var(--ds-text-muted);font-size:12px}
 .sb-auth-note span{color: #956c2e}
+.sb-google-auth{margin-top:17px}
+.sb-auth-divider{display:flex;align-items:center;gap:12px;margin:0 0 15px;color:var(--ds-text-muted);font-size:12px}
+.sb-auth-divider::before,.sb-auth-divider::after{content:"";flex:1;height:1px;background:#e8eee9}
+.sb-google-button{display:flex;justify-content:center;min-height:40px}
+.sb-google-button.disabled{pointer-events:none;opacity:.6}
+.sb-google-config{margin:8px 0;color:var(--ds-text-muted);font-size:12px;line-height:1.5;text-align:center}
 
 
 

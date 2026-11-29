@@ -8,6 +8,8 @@
 # ---- 1. Build the frontend -------------------------------------------------
 FROM node:20-alpine AS web
 WORKDIR /web
+ARG VITE_GOOGLE_CLIENT_ID
+ENV VITE_GOOGLE_CLIENT_ID=${VITE_GOOGLE_CLIENT_ID}
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ .

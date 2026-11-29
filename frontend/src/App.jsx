@@ -7,6 +7,7 @@ import { WorkspaceIcon, WorkspaceLoading, WorkspaceSearch } from "./WorkspaceUI.
 import AssessmentStatus from "./AssessmentStatus.jsx";
 import SkillCredential from "./SkillCredential.jsx";
 import CandidateAccountSettings from "./CandidateAccountSettings.jsx";
+import GoogleSignInButton from "./GoogleSignInButton.jsx";
 import PasswordReset from "./PasswordReset.jsx";
 import { describeError, errorCode } from "./errors.js";
 import { fmt } from "./format.js";
@@ -343,6 +344,31 @@ function Landing({ onAuthed }) {
       setBusy(false);
     }
   };
+  const signInWithGoogle = useCallback(async (credential) => {
+    setErr(null);
+    setNotice("");
+    setBusy(true);
+    try {
+      const r = await api("/auth/google", {
+        method: "POST",
+        body: { credential, role: f.role },
+      });
+      if (r.mfa_required) {
+        setMode("login");
+        if (location.hash !== "#signin") history.replaceState(null, "", "#signin");
+        setMfaChallenge(r.challenge);
+        setNotice("Enter your authenticator code to finish signing in.");
+        return;
+      }
+      if (!r.token) throw new Error("Google sign-in did not return a session.");
+      setToken(r.token);
+      onAuthed();
+    } catch (x) {
+      setErr(x);
+    } finally {
+      setBusy(false);
+    }
+  }, [f.role, onAuthed]);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const steps = journey === "candidate" ? H.candSteps : H.hireSteps;
   return (
@@ -1147,6 +1173,15 @@ function Landing({ onAuthed }) {
                         : L.submitLogin}
                   <span>→</span>
                 </button>
+                {!mfaChallenge && (
+                  <div className="sb-google-auth">
+                    <div className="sb-auth-divider"><span>{L.googleDivider}</span></div>
+                    <GoogleSignInButton
+                      onCredential={signInWithGoogle}
+                      disabled={busy}
+                    />
+                  </div>
+                )}
               </form>
               <div className="sb-auth-switch">
                 {isRegister ? L.switchHave : L.switchNew}{" "}

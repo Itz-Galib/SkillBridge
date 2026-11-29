@@ -59,11 +59,46 @@ PW_PORT=5180 npx playwright test   # if port 5174 is taken
 ## Docker
 
 ```bash
-docker compose up --build                              # Neon via DATABASE_URL in .env
-docker compose --profile localdb up --build            # local Postgres container
-docker compose -f docker-compose.sqlite.yml up --build # SQLite + local files
+docker compose -f docker-compose.sqlite.yml up -d --build # SQLite + local files
 ```
 
-The UI is on http://localhost:8080 (nginx proxies `/api`). Both services have
-healthchecks; `docker compose ps` shows `healthy` once `/api/health` answers.
+The UI is on the port configured by `WEB_PORT` in `.env` (for example,
+http://localhost:8090); nginx proxies `/api`. Both services have healthchecks;
+`docker compose -f docker-compose.sqlite.yml ps` shows `healthy` once the API is ready.
 Operations, headers/CSP and backups: `docs/OPERATIONS.md`.
+
+## Google Sign-In (local testing)
+
+1. In Google Cloud Console, create an OAuth client ID with application type
+   **Web application**. Add `http://localhost:8090` to **Authorized JavaScript
+   origins**. This ID-token flow does not use a redirect URI.
+2. Put the same client ID in the project-root `.env`:
+
+   ```dotenv
+   GOOGLE_CLIENT_ID=your-web-client-id
+   VITE_GOOGLE_CLIENT_ID=your-web-client-id
+   WEB_PORT=8090
+   ```
+
+   `GOOGLE_CLIENT_ID` is used only by FastAPI to verify the token audience.
+   `VITE_GOOGLE_CLIENT_ID` is a public browser client ID and is embedded in the
+   frontend build. Keep any client secret out of both variables and out of git.
+   For direct Vite development instead of Docker, put `VITE_GOOGLE_CLIENT_ID`
+   in `frontend/.env.local` and keep `GOOGLE_CLIENT_ID` in the project-root
+   `.env`.
+3. Rebuild and start the local SQLite stack:
+
+   ```bash
+   docker compose -f docker-compose.sqlite.yml up -d --build
+   ```
+
+4. Open http://localhost:8090, choose **Create account** or **Sign in**, and use
+   the Google button. New Google users are created as the selected role. An
+   existing email account is not silently merged: sign in with its password,
+   then link Google from **Settings → Google sign-in** using the same verified
+   email.
+
+If `WEB_PORT` changes, add that exact origin (including the port) in Google
+Cloud Console and open the matching localhost URL. The frontend client ID is a
+Vite build-time setting, so rebuild after changing it. The `.env` file is local
+configuration and must not be committed.

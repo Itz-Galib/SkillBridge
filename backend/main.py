@@ -10,6 +10,10 @@ from typing import Optional, List
 from urllib.parse import urlparse
 
 import httpx
+from google.auth.exceptions import GoogleAuthError
+from google.auth.transport.requests import Request as GoogleRequest
+from google.oauth2 import id_token
+from psycopg.errors import UniqueViolation
 from fastapi import FastAPI, HTTPException, Header, Depends, UploadFile, File, Form, Request
 from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
@@ -85,7 +89,7 @@ SECRET = _secret()
 
 # ------------------------------------------------------------------ database
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, email TEXT UNIQUE, name TEXT, salt TEXT, pw_hash TEXT, created REAL);
+CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, email TEXT UNIQUE, name TEXT, salt TEXT, pw_hash TEXT, created REAL, google_sub TEXT);
 CREATE TABLE IF NOT EXISTS consents(id INTEGER PRIMARY KEY, user_id INT, version TEXT, lang TEXT, ts REAL);
 CREATE TABLE IF NOT EXISTS profiles(user_id INTEGER PRIMARY KEY, redacted TEXT, redaction TEXT, extracted TEXT, source TEXT, confirmed TEXT);
 CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY, user_id INT, kind TEXT, seed INT, status TEXT, state TEXT, started DOUBLE PRECISION, finished DOUBLE PRECISION, result TEXT, appeal TEXT, session_id TEXT, last_event_seq INTEGER NOT NULL DEFAULT 0, last_heartbeat DOUBLE PRECISION, session_ip TEXT, session_ua TEXT);
@@ -332,12 +336,16 @@ def init_db():
         else:
             user_columns = {row["name"] for row in c.execute("PRAGMA table_info(users)").fetchall()}
         for column, definition in {
-            "email_verified": "REAL", "mfa_secret": "TEXT",
+            "email_verified": "REAL", "google_sub": "TEXT", "mfa_secret": "TEXT",
             "mfa_enabled": "INTEGER NOT NULL DEFAULT 0",
             "mfa_recovery": "TEXT", "updated": "REAL",
         }.items():
             if column not in user_columns:
                 c.execute(f"ALTER TABLE users ADD COLUMN {column} {definition}")
+        c.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub "
+            "ON users(google_sub) WHERE google_sub IS NOT NULL"
+        )
 
         # CV identity signal (SB-004).
         if DATABASE_URL:
@@ -833,6 +841,11 @@ class Login(BaseModel):
     password: str
 
 
+class GoogleCredential(BaseModel):
+    credential: str = Field(min_length=1, max_length=8192)
+    role: str = "candidate"
+
+
 class MfaCode(BaseModel):
     code: str = Field(min_length=6, max_length=32)
 
@@ -1056,6 +1069,151 @@ def login(b: Login, request: Request):
         return {"mfa_required": True, "challenge": _mfa_challenge(u["id"])}
     token = make_token(u["id"])
     return {"token": token, "email_verified": _is_verified(u)}
+
+
+def _verified_google_identity(credential: str) -> dict:
+    client_id = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+    if not client_id:
+        raise HTTPException(503, "Google Sign-In is not configured")
+    try:
+        claims = id_token.verify_oauth2_token(
+            credential, GoogleRequest(), audience=client_id
+        )
+    except (ValueError, GoogleAuthError) as ex:
+        raise HTTPException(401, "Google credential is invalid or expired") from ex
+
+    audience = claims.get("aud")
+    audiences = audience if isinstance(audience, list) else [audience]
+    if client_id not in audiences or claims.get("iss") not in {
+        "accounts.google.com", "https://accounts.google.com"
+    }:
+        raise HTTPException(401, "Google credential is invalid or expired")
+    email_verified = claims.get("email_verified")
+    if email_verified is not True:
+        raise HTTPException(403, "Google must verify this email address")
+
+    sub = claims.get("sub")
+    email = claims.get("email")
+    if not isinstance(sub, str) or not sub or len(sub) > 255:
+        raise HTTPException(401, "Google credential is missing a valid account ID")
+    if not isinstance(email, str):
+        raise HTTPException(401, "Google credential is missing an email address")
+    email = email.strip().lower()
+    if len(email) > 120 or not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+        raise HTTPException(401, "Google credential is missing a valid email address")
+    name = claims.get("name")
+    name = name.strip()[:80] if isinstance(name, str) else ""
+    if len(name) < 2:
+        name = email.split("@", 1)[0][:80] or "Google User"
+    return {
+        "sub": sub,
+        "email": email,
+        "name": name,
+        "email_verified": email_verified,
+    }
+
+
+def _google_login_result(user_id: int) -> dict:
+    user = one("SELECT * FROM users WHERE id=?", (user_id,))
+    if not user:
+        raise HTTPException(401, "Google account is not available")
+    audit(user_id, "google_login")
+    if int(user["mfa_enabled"] or 0):
+        return {"mfa_required": True, "challenge": _mfa_challenge(user_id)}
+    return {"token": make_token(user_id), "email_verified": _is_verified(user)}
+
+
+@app.post("/api/auth/google")
+def google_login(b: GoogleCredential):
+    identity = _verified_google_identity(b.credential)
+    if b.role not in ("candidate", "company"):
+        raise HTTPException(422, "Role must be candidate or company")
+
+    linked = one("SELECT id FROM users WHERE google_sub=?", (identity["sub"],))
+    if linked:
+        return _google_login_result(linked["id"])
+    if one("SELECT id FROM users WHERE lower(email)=?", (identity["email"],)):
+        raise HTTPException(
+            409,
+            "An account already uses this email. Sign in with email/password, "
+            "then link Google from Account settings.",
+        )
+    random_password_hash = SEC.hash_password(secrets.token_urlsafe(32))
+    created = False
+    try:
+        with transaction() as conn:
+            linked = conn.execute(
+                "SELECT id FROM users WHERE google_sub=?" + _for_update(),
+                (identity["sub"],),
+            ).fetchone()
+            if linked:
+                user_id = linked["id"]
+            else:
+                existing = conn.execute(
+                    "SELECT id FROM users WHERE lower(email)=?" + _for_update(),
+                    (identity["email"],),
+                ).fetchone()
+                if existing:
+                    raise HTTPException(
+                        409,
+                        "An account already uses this email. Sign in with email/password, "
+                        "then link Google from Account settings.",
+                    )
+                user = conn.execute(
+                    "INSERT INTO users(email,name,salt,pw_hash,created,email_verified,google_sub) "
+                    "VALUES (?,?,?,?,?,?,?) RETURNING id",
+                    (
+                        identity["email"], identity["name"], secrets.token_hex(16),
+                        random_password_hash, time.time(),
+                        time.time() if identity["email_verified"] else None,
+                        identity["sub"],
+                    ),
+                ).fetchone()
+                user_id = user["id"]
+                conn.execute(
+                    "INSERT INTO user_roles(user_id,role) VALUES (?,?)",
+                    (user_id, b.role),
+                )
+                created = True
+    except (sqlite3.IntegrityError, UniqueViolation) as ex:
+        linked = one("SELECT id FROM users WHERE google_sub=?", (identity["sub"],))
+        if linked:
+            user_id = linked["id"]
+        elif one("SELECT id FROM users WHERE lower(email)=?", (identity["email"],)):
+            raise HTTPException(
+                409,
+                "An account already uses this email. Sign in with email/password, "
+                "then link Google from Account settings.",
+            ) from ex
+        else:
+            raise
+
+    if created:
+        audit(user_id, "google_register", b.role)
+    return _google_login_result(user_id)
+
+
+@app.post("/api/auth/google/link")
+def google_link(b: GoogleCredential, user=Depends(current_user)):
+    identity = _verified_google_identity(b.credential)
+    if identity["email"] != str(user["email"] or "").strip().lower():
+        raise HTTPException(409, "Sign in with the Google account that uses this email address")
+    try:
+        with transaction() as conn:
+            linked = conn.execute(
+                "SELECT id FROM users WHERE google_sub=?" + _for_update(),
+                (identity["sub"],),
+            ).fetchone()
+            if linked and linked["id"] != user["id"]:
+                raise HTTPException(409, "This Google account is already linked to another user")
+            conn.execute(
+                "UPDATE users SET google_sub=? WHERE id=?",
+                (identity["sub"], user["id"]),
+            )
+    except (sqlite3.IntegrityError, UniqueViolation) as ex:
+        raise HTTPException(409, "This Google account is already linked to another user") from ex
+    audit(user["id"], "google_linked")
+    return {"ok": True, "linked": True}
 
 
 @app.post("/api/auth/mfa/verify")
@@ -1774,7 +1932,11 @@ def state(u=Depends(current_user)):
             "auto": bool(p["source_attempt"]),
         })
     return {
-        "user": {"name": u["name"], "email": u["email"]},
+        "user": {
+            "name": u["name"],
+            "email": u["email"],
+            "google_linked": bool(u.get("google_sub")),
+        },
         "consented": bool(one("SELECT 1 FROM consents WHERE user_id=? AND version=?", (u["id"], CONSENT_VERSION))),
         "has_cv": bool(prof and prof["extracted"]),
         "confirmed": json.loads(prof["confirmed"]) if prof and prof["confirmed"] else None,
