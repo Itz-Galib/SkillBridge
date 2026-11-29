@@ -1,0 +1,28 @@
+/* Presentation-only controls. Application styles above are source copies. */
+#mock-badge{position:absolute;bottom:8px;left:12px;z-index:9800;font:600 10px 'Segoe UI',sans-serif;letter-spacing:.09em;color:#536777;background:#ffffffed;border:1px solid #dce4ec;border-radius:5px;padding:3px 7px;pointer-events:none}
+.scene{transition:none}.scene:not(.active){display:none}.scene.active{display:block;opacity:1;visibility:visible}
+#stage-wrap{display:block}
+#stage{position:absolute;left:50%;top:50%;margin-left:-720px;margin-top:-450px}
+#stage .candidate-main,#stage .ad-main,#stage .cr-main{height:900px;overflow:auto;grid-column:2;grid-row:1}
+#stage .candidate-page{min-height:0;flex:1 0 auto}#stage .candidate-topbar,#stage .candidate-footer{flex-shrink:0}.candidate-sidebar{height:900px!important;position:relative!important;grid-column:1;grid-row:1}
+#stage .sidebar-group button{padding-top:8px;padding-bottom:8px}
+#stage .sidebar-tip{display:none}#stage .sidebar-bottom{margin-top:10px}
+#stage .ad-sidebar,#stage .cr-sidebar{height:900px!important;position:relative!important;grid-column:1;grid-row:1}
+#stage .ad-sidebar-bottom{display:none}#stage .ad-nav button{min-height:34px;padding-block:6px}
+#scene-exam .exam3{height:900px;padding:20px}.exam3-grid{height:780px}.exam3-qgrid{flex:0 0 auto}
+#scene-setup .candidate-page{padding-top:22px}.demo-setup-grid{display:grid;grid-template-columns:1fr 330px;gap:20px}.demo-setup-grid .ies-card{margin-bottom:14px;padding:18px 22px}.demo-setup-grid h3{font-size:17px}.demo-setup-grid p{font-size:12px}.demo-setup-grid .ies-perm{padding:12px;margin-top:6px}.demo-setup-grid .ies-check{font-size:12px}
+.demo-setup-aside{background:white;border:1px solid #dce5ef;border-radius:14px;padding:22px;align-self:start}.demo-setup-aside h3{margin-bottom:20px}.demo-setup-aside li{margin:12px 0;font-size:13px}.demo-setup-aside .btn{width:100%;margin-top:16px}
+.demo-camera{height:185px;background:linear-gradient(145deg,#d7e1e7,#aabdc8);position:relative;border-radius:10px;overflow:hidden;display:grid;place-items:center}.demo-camera svg{width:155px;height:180px;animation:mock-breathe 4s ease-in-out infinite;transform-origin:center bottom}.demo-camera small{position:absolute;left:9px;bottom:7px;font-size:10px;color:#fff;background:#223a4dc9;padding:2px 6px;border-radius:4px}
+@keyframes mock-breathe{50%{transform:translateY(2px) rotate(.6deg)}}
+.demo-review-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}.demo-review-fields div{padding:12px;border:1px solid #dce5ee;border-radius:9px;background:#f8fafc;font-size:12px}.demo-review-fields b{display:block;font-size:11px;text-transform:uppercase;color:#627386;margin-bottom:8px}
+#scene-mcp .mcp-hero p{max-width:70ch}#scene-mcp .mcp-tools{grid-template-columns:repeat(3,1fr)}#scene-mcp .mcp-tool{padding:10px}#scene-mcp .mcp-tool p{font-size:11px}#scene-mcp .mcp-section{margin-top:12px}
+#scene-agent .copilot-thread{max-height:460px;min-height:230px}#scene-agent .copilot-layout{grid-template-columns:minmax(0,1fr) 320px}
+#scene-journey .card{padding:16px 20px;margin-bottom:12px}#scene-journey .skills li{padding:7px 0}
+#scene-result-published .card.result{margin-top:14px}#scene-passport .assessment-status{display:none}
+#stage .candidate-page h1{max-width:none}#stage .credential-page{min-height:900px;padding-top:22px}
+#scene-credential{overflow:auto}
+#play-overlay.hide{display:none!important}
+#end-card{transition:none}
+#report-overlay .ad-modal{max-height:840px;overflow:auto}#scene-learning .learn-resource-grid{grid-template-columns:1fr}
+.demo-role-btn{border:1px solid #ccd8df;border-radius:7px;background:#fff;color:#304554;font:600 11px 'Segoe UI';padding:6px 9px;cursor:pointer}
+#role-menu{display:none;position:absolute;right:25px;top:65px;padding:8px;background:white;border:1px solid #d8e3ea;box-shadow:0 10px 30px #0002;z-index:8500;border-radius:10px;min-width:170px}#role-menu.open{display:grid;gap:6px}#role-menu button{background:#f3f7fa;border:0;border-radius:6px;padding:9px;text-align:left;font:600 12px 'Segoe UI';color:#263b4b}

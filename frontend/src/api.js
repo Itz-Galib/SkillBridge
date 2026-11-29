@@ -115,7 +115,10 @@ export async function api(path, { method = "GET", body, form, responseType, sign
   if (res.ok && responseType === "blob") return res.blob();
   try { data = await res.json(); } catch { /* empty */ }
   if (!res.ok) {
-    const err = new Error(formatApiError(data?.detail, res.statusText));
+    const fallback = res.status >= 500
+      ? "The server could not complete this request. Please try again."
+      : `Request failed (HTTP ${res.status}). Please try again.`;
+    const err = new Error(formatApiError(data?.detail, res.statusText || fallback));
     err.status = res.status; err.code = typeof data?.detail === "string" ? data.detail : null;
     err.detail = data?.detail ?? null;
     throw err;

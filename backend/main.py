@@ -3628,9 +3628,10 @@ def upload_cv_profile(
 @app.post("/api/cv/profile-update")
 def update_cv_profile(
     file: UploadFile = File(...),
+    draft_mode: bool = Form(False),
     u=Depends(current_user),
 ):
-    """Upload a newer CV after the profile is confirmed. Can be repeated.
+    """Extract CV suggestions for a confirmed profile or an editable manual draft.
 
     The file is parsed and stored like the first upload, but the confirmed
     profile is never overwritten here: the extracted values come back as a
@@ -3641,7 +3642,12 @@ def update_cv_profile(
     role = one("SELECT role FROM user_roles WHERE user_id=?", (u["id"],))
     if role and role["role"] != "candidate":
         raise HTTPException(403, "Only candidates can update a candidate CV")
-    if not one("SELECT user_id FROM candidate_profiles WHERE user_id=?", (u["id"],)):
+    if draft_mode:
+        draft = one("SELECT status FROM candidate_profile_drafts WHERE user_id=?", (u["id"],))
+        confirmed = one("SELECT user_id FROM candidate_profiles WHERE user_id=?", (u["id"],))
+        if not draft or draft["status"] != "draft" or confirmed:
+            raise HTTPException(409, "Open your current profile before extracting CV suggestions.")
+    elif not one("SELECT user_id FROM candidate_profiles WHERE user_id=?", (u["id"],)):
         raise HTTPException(409, "Create your profile first, then update your CV.")
 
     filename, file_bytes = _read_cv_upload(file)

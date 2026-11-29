@@ -1,0 +1,68 @@
+# Standalone production stack for a Google Cloud Compute Engine VM.
+# Requires a public domain pointing at the VM and an external PostgreSQL DB.
+# docker compose -f docker-compose.gcp.yml up -d --build
+services:
+  backend:
+    build: ./backend
+    env_file: .env
+    environment:
+      ENV: production
+      SECRET_KEY: ${SECRET_KEY:?Set a strong SECRET_KEY in the VM's private .env}
+      DATABASE_URL: ${DATABASE_URL:?Set an external PostgreSQL DATABASE_URL in the VM's private .env}
+      PORT: "8000"
+      DB_PATH: /data/skillbridge.db
+      STORAGE_BACKEND: database
+      STORAGE_LOCAL_DIR: /data/cv_files
+      APP_BASE_URL: https://${APP_DOMAIN:?Set APP_DOMAIN to the public domain without https://}
+      CORS_ORIGINS: https://${APP_DOMAIN:?Set APP_DOMAIN to the public domain without https://}
+      SEED_DEMO: "false"
+      SEED_QUESTION_BANK_ON_BOOT: ${SEED_QUESTION_BANK_ON_BOOT:-false}
+      RETEST_COOLDOWN_HOURS: ${RETEST_COOLDOWN_HOURS:-336}
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-1}
+      # Only the internal gateway can reach the API; Caddy sanitizes forwarding
+      # headers. Keep this at one hop when exposing Caddy directly to the web.
+      TRUSTED_PROXY_HOPS: "1"
+      FORWARDED_ALLOW_IPS: "*"
+    volumes:
+      - sb_data:/data
+    expose: ["8000"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      retries: 5
+  frontend:
+    build: ./frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    expose: ["80"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+  gateway:
+    image: caddy:2-alpine
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?Set APP_DOMAIN to the public domain without https://}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    restart: unless-stopped
+volumes:
+  sb_data:
+  caddy_data:
+  caddy_config:

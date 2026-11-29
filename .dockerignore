@@ -1,5 +1,14 @@
 .git
 .env
+.env.*
+.venv
+venv
+backend/.venv
+backend/venv
+backend/data
+backend/cv_files
+**/.env
+**/.env.*
 *.db
 .secret
 __pycache__

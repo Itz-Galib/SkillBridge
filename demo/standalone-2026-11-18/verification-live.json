@@ -1,0 +1,27 @@
+{
+  "mode": "real-time",
+  "state": "complete",
+  "duration_ms": 60000,
+  "scenes": [
+    "dashboard",
+    "journey",
+    "setup",
+    "exam",
+    "result-pending",
+    "admin-reviews",
+    "admin-integrity",
+    "result-published",
+    "learning",
+    "agent",
+    "passport",
+    "credential",
+    "mcp",
+    "jobs",
+    "applications",
+    "company"
+  ],
+  "clicks": 36,
+  "external_requests": [],
+  "errors": [],
+  "screenshots": []
+}

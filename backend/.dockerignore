@@ -1,5 +1,7 @@
 # Keep local state and secrets out of the image (build context is ./backend).
 data/
+.venv/
+venv/
 .env
 .env.*
 *.db

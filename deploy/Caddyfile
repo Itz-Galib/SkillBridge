@@ -1,0 +1,33 @@
+{$APP_DOMAIN} {
+	# 5 MB upload plus multipart overhead; API checks each file's own limit.
+	request_body {
+		max_size 6MB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options DENY
+	}
+	# Send API traffic directly to FastAPI, preserving one trusted proxy hop.
+	# Routing it through frontend nginx would hide the real client IP.
+	handle /api/* {
+		reverse_proxy backend:8000 {
+			transport http {
+				response_header_timeout 240s
+			}
+		}
+	}
+	@mcp path /mcp /mcp/*
+	handle @mcp {
+		reverse_proxy backend:8000 {
+			flush_interval -1
+			transport http {
+				response_header_timeout 240s
+			}
+		}
+	}
+	handle {
+		reverse_proxy frontend:80
+	}
+}

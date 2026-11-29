@@ -28,6 +28,10 @@ For scanned PDF CVs when running the backend outside Docker, install Tesseract O
 
 Deploy on any VPS with Docker: clone, create `.env` (strong `SECRET_KEY`), `docker compose up -d --build`, put HTTPS (Caddy/Traefik/Cloudflare) in front of port 8080. Set `RETEST_COOLDOWN_HOURS=336` for the spec's 14-day cooldown (0 is for demos).
 
+**Google Cloud:** see [GCP deployment](docs/GCP_DEPLOYMENT.md). Compute Engine VMs
+can use `docker-compose.gcp.yml` for an HTTPS-enabled production stack; Cloud Run
+uses the root `Dockerfile` instead. Keep `.env` private on the host/platform.
+
 ## Deploy: Vercel frontend + Render API
 
 The frontend and FastAPI backend are separate deployments. The Vercel project should use the `frontend` directory (`frontend/vercel.json` adds the security headers, SPA rewrite and asset caching); Render runs the API; the database is an external Neon PostgreSQL project. Topology, backups and scaling: [`docs/OPERATIONS.md`](docs/OPERATIONS.md).

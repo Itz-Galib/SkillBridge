@@ -360,9 +360,10 @@ def get_candidate_profile_draft(user=Depends(current_user)):
     profile = _decode_profile_json(draft["profile_json"])
     profile["name"] = profile.get("name") or user["name"]
     profile["email"] = profile.get("email") or user["email"]
-    from main import profile_completeness, profile_review_summary
+    from main import avatar_metadata, profile_completeness, profile_review_summary
     review = profile_review_summary(profile, extraction)
     return {
+        **avatar_metadata(user["id"]),
         "status": draft["status"],
         "method": draft["method"],
         "document_id": draft["document_id"],

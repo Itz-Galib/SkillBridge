@@ -1080,3 +1080,65 @@ def test_confirmed_profile_can_upload_updated_cv_repeatedly_without_overwrite(mo
     names = [d["filename"] for d in docs["documents"]]
     assert names[:2] == ["cv-v2.txt", "cv-v1.txt"]
     assert all("storage_key" not in d and "text" not in d for d in docs["documents"])
+
+
+def test_manual_draft_can_extract_cv_suggestions_without_overwriting_edits(monkeypatch):
+    import ai_providers
+
+    uid, headers = _user("manual-cv-suggestions@example.com")
+    monkeypatch.setattr(
+        ai_providers, "extract_cv_profile",
+        lambda *a, **k: (_ for _ in ()).throw(ai_providers.AIExtractionError("MOCK offline")),
+    )
+    saved = client.put("/api/candidate/profile/draft", headers=headers, json={
+        "summary": "Keep my manual summary.", "skills": [{"name": "Go", "category": "Language"}],
+    })
+    assert saved.status_code == 200, saved.text
+    before = client.get("/api/candidate/profile/draft", headers=headers).json()
+    response = client.post("/api/cv/profile-update", headers=headers,
+                           data={"draft_mode": "true"},
+                           files={"file": ("manual-cv.txt", CV, "text/plain")})
+    assert response.status_code == 200, response.text
+    suggestion = response.json()
+    assert suggestion["status"] == "suggestion"
+    assert suggestion["method"] == "cv_offline"
+    assert any(skill["name"] == "Python" for skill in suggestion["profile"]["skills"])
+    after = client.get("/api/candidate/profile/draft", headers=headers).json()
+    assert after["profile"] == before["profile"]
+    assert after["method"] == "manual" and after["document_id"] is None
+    assert main.one("SELECT user_id FROM candidate_profiles WHERE user_id=?", (uid,)) is None
+    # The candidate can explicitly save the reviewed suggestion with its evidence.
+    reviewed = {**before["profile"], "method": suggestion["method"],
+                "document_id": suggestion["document"]["id"], "skills": suggestion["profile"]["skills"]}
+    saved = client.put("/api/candidate/profile/draft", headers=headers, json=reviewed)
+    assert saved.status_code == 200, saved.text
+    assert client.get("/api/candidate/profile/draft", headers=headers).json()["document_id"] == suggestion["document"]["id"]
+
+
+def test_cv_draft_suggestions_require_an_editable_draft():
+    _, headers = _user("cv-draft-scope@example.com")
+    upload = lambda: client.post("/api/cv/profile-update", headers=headers,
+                                 data={"draft_mode": "true"},
+                                 files={"file": ("cv.txt", CV, "text/plain")})
+    assert upload().status_code == 409
+    assert client.put("/api/candidate/profile/draft", headers=headers,
+                      json={"summary": "Ready to confirm."}).status_code == 200
+    assert client.post("/api/candidate/profile/confirm", headers=headers, json={}).status_code == 200
+    assert upload().status_code == 409
+
+
+def test_photo_upload_on_manual_draft_keeps_draft_editable_and_returns_metadata():
+    uid, headers = _user("manual-draft-avatar@example.com")
+    assert client.put("/api/candidate/profile/draft", headers=headers,
+                      json={"summary": "Still drafting."}).status_code == 200
+    image = io.BytesIO()
+    Image.new("RGB", (64, 64), "blue").save(image, format="PNG")
+    uploaded = client.post("/api/candidate/avatar", headers=headers,
+                           files={"file": ("photo.png", image.getvalue(), "image/png")})
+    assert uploaded.status_code == 200, uploaded.text
+    draft = client.get("/api/candidate/profile/draft", headers=headers).json()
+    assert draft["status"] == "draft" and draft["profile"]["summary"] == "Still drafting."
+    assert draft["has_avatar"] is True
+    assert draft["avatar_updated"] == uploaded.json()["avatar_updated"]
+    assert client.get("/api/candidate/avatar", headers=headers).status_code == 200
+    assert main.one("SELECT user_id FROM candidate_profiles WHERE user_id=?", (uid,)) is None

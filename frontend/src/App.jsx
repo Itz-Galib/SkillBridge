@@ -5631,6 +5631,7 @@ function CandidateProfileOnboarding({ onSaved, ownerKey }) {
       <CandidateProfileWorkspace
         draftMode={true}
         ownerKey={ownerKey}
+        onAvatarChanged={onSaved}
         onSaved={async () => {
           setStatus("confirmed");
           await onSaved?.();
@@ -5652,7 +5653,7 @@ function CandidateProfileOnboarding({ onSaved, ownerKey }) {
           <span className="status-pill" data-tone="success">Confirmed</span>
         </div>
 
-        <CandidateProfileWorkspace ownerKey={ownerKey} onSaved={onSaved} />
+        <CandidateProfileWorkspace ownerKey={ownerKey} onSaved={onSaved} onAvatarChanged={onSaved} />
       </section>
     );
   }

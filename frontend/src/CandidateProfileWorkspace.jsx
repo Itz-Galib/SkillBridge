@@ -18,7 +18,7 @@ const LIST_KEYS = {
 const itemKey = (key, item) =>
   LIST_KEYS[key](item || {}).map((part) => String(part || "").trim().toLowerCase()).join("|");
 
-// Fold a newer CV's extraction into the form: fill empty or changed text
+// Fold a newer CV's extraction into the form: fill empty text
 // fields, and add list entries that are not already present. Nothing is
 // removed, so manual edits survive; the candidate still has to press Save.
 function mergeCvSuggestion(current, incoming) {
@@ -26,7 +26,7 @@ function mergeCvSuggestion(current, incoming) {
   let added = 0;
   for (const field of SCALAR_FIELDS) {
     const value = String(incoming[field] || "").trim();
-    if (value && value !== String(current[field] || "").trim()) {
+    if (value && !String(current[field] || "").trim()) {
       next[field] = value;
       added += 1;
     }
@@ -125,7 +125,7 @@ function Field({ label, value, onChange, flagged, type = "text", multiline = fal
   );
 }
 
-function CandidateProfileWorkspace({ onSaved, ownerKey, draftMode = false }) {
+function CandidateProfileWorkspace({ onSaved, onAvatarChanged, ownerKey, draftMode = false }) {
   const [profile, setProfile] = useState(EMPTY_PROFILE);
   const [method, setMethod] = useState("");
   const [review, setReview] = useState({ low_confidence_fields: [], missing_fields: [] });
@@ -140,6 +140,8 @@ function CandidateProfileWorkspace({ onSaved, ownerKey, draftMode = false }) {
   const [avatarPreview, setAvatarPreview] = useState(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarError, setAvatarError] = useState("");
+  const [cvBusy, setCvBusy] = useState(false);
+  const [cvSource, setCvSource] = useState(null);
   const avatarInput = useRef(null);
 
   useEffect(() => {
@@ -185,16 +187,29 @@ function CandidateProfileWorkspace({ onSaved, ownerKey, draftMode = false }) {
   // Several CV uploads can resolve back to back; merge against the latest form.
   const profileRef = useRef(profile);
   profileRef.current = profile;
-  const applyCvSuggestion = (incoming) => {
+  const applyCvSuggestion = (incoming, result) => {
     const merged = mergeCvSuggestion(profileRef.current, incoming || {});
     const count = merged.added;
     profileRef.current = merged.profile;
     setProfile(merged.profile);
+    if (result?.extraction) setReview(result.extraction);
+    if (draftMode && result?.document?.id) {
+      setMethod(result.method);
+      setCvSource({ method: result.method, document_id: result.document.id });
+    }
     setError("");
-    setMessage(count ? "Your new CV details were added below. Review them, then press Save profile." : "Your new CV matched what is already on your profile.");
+    setMessage(count ? "Your new CV details were added below. Review them, then press Save profile." : "No new fields were added. Your existing profile details were kept.");
   };
 
-  const selectAvatar = (event) => {
+  const refreshAvatar = async () => {
+    try {
+      await onAvatarChanged?.();
+    } catch {
+      setAvatarError("Photo updated, but the workspace could not refresh. Reload the page to see it everywhere.");
+    }
+  };
+
+  const selectAvatar = async (event) => {
     const file = event.target.files?.[0];
     event.target.value = "";
     setAvatarError("");
@@ -211,17 +226,19 @@ function CandidateProfileWorkspace({ onSaved, ownerKey, draftMode = false }) {
     setAvatarBusy(true);
     const form = new FormData();
     form.append("file", file);
-    api("/candidate/avatar", { method: "POST", form })
-      .then(async (result) => {
-        setHasAvatar(result.has_avatar);
-        setAvatarUpdated(result.avatar_updated);
-        setAvatarPreview(null);
-        await onSaved?.();
-      })
-      .catch((uploadError) => {
-        setAvatarError(uploadError.message || "Could not upload the photo.");
-      })
-      .finally(() => setAvatarBusy(false));
+    try {
+      const result = await api("/candidate/avatar", { method: "POST", form });
+      setHasAvatar(result.has_avatar);
+      setAvatarUpdated(result.avatar_updated);
+      setAvatarPreview(null);
+      setMessage("Profile photo saved.");
+      await refreshAvatar();
+    } catch (uploadError) {
+      setAvatarPreview(null);
+      setAvatarError(uploadError.message || "Could not upload the photo. Please try again.");
+    } finally {
+      setAvatarBusy(false);
+    }
   };
 
   const removeAvatar = async () => {
@@ -232,7 +249,7 @@ function CandidateProfileWorkspace({ onSaved, ownerKey, draftMode = false }) {
       setHasAvatar(result.has_avatar);
       setAvatarUpdated(result.avatar_updated);
       setAvatarPreview(null);
-      await onSaved?.();
+      await refreshAvatar();
     } catch (removeError) {
       setAvatarError(removeError.message || "Could not remove the photo.");
     } finally {
@@ -246,7 +263,7 @@ function CandidateProfileWorkspace({ onSaved, ownerKey, draftMode = false }) {
     setMessage("");
     try {
       if (draftMode) {
-        const saved = await api("/candidate/profile/draft", { method: "PUT", body: { ...profile, projects: projectsForSave(profile.projects) } });
+        const saved = await api("/candidate/profile/draft", { method: "PUT", body: { ...profile, ...cvSource, projects: projectsForSave(profile.projects) } });
         if (saved.completeness) setCompleteness(saved.completeness);
         if (saved.extraction) setReview(saved.extraction);
         if (confirm) {
@@ -558,6 +575,7 @@ function CandidateProfileWorkspace({ onSaved, ownerKey, draftMode = false }) {
           type="button"
           className="avatar-circle avatar-trigger"
           aria-label={hasAvatar ? "Change profile photo" : "Upload profile photo"}
+          disabled={avatarBusy}
           onClick={() => avatarInput.current?.click()}
         >
           <Avatar
@@ -590,7 +608,7 @@ function CandidateProfileWorkspace({ onSaved, ownerKey, draftMode = false }) {
         <p className="muted">Skills are self-reported until verified.</p>
       </aside>
       <form className="profile-editor" onSubmit={(event) => event.preventDefault()}>
-        {!draftMode && <CvUpdatePanel onSuggestion={applyCvSuggestion} />}
+        <CvUpdatePanel draftMode={draftMode} onSuggestion={applyCvSuggestion} onBusyChange={setCvBusy} />
         {error && <p className="err" role="alert">{error}</p>}
         {message && <p className="success-note" role="status">{message}</p>}
         {draftMode && method.startsWith("cv") && (
@@ -621,11 +639,11 @@ function CandidateProfileWorkspace({ onSaved, ownerKey, draftMode = false }) {
         <div className="profile-savebar">
           <span className="muted">{draftMode ? "Your profile stays private until you save it." : "Save when you are done editing."}</span>
           {draftMode && (
-            <button type="button" className="btn ghost" disabled={busy} onClick={() => save(false)}>
+            <button type="button" className="btn ghost" disabled={busy || cvBusy || avatarBusy} onClick={() => save(false)}>
               {busy ? "Saving…" : "Save draft"}
             </button>
           )}
-          <button type="button" className="btn" disabled={busy} onClick={() => save(draftMode)}>
+          <button type="button" className="btn" disabled={busy || cvBusy || avatarBusy} onClick={() => save(draftMode)}>
             {busy ? "Saving…" : "Save profile"}
           </button>
         </div>

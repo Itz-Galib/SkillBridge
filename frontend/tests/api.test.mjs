@@ -44,6 +44,33 @@ test("authenticated CV fetch preserves binary PDF data", async () => {
   } finally { globalThis.fetch = previousFetch; delete globalThis.localStorage; }
 });
 
+test("uploads send multipart data without overriding the browser boundary", async () => {
+  const previousFetch = globalThis.fetch;
+  globalThis.localStorage = { getItem: () => "test-token" };
+  const form = new FormData();
+  form.append("file", new Blob(["Skills: SQL"]), "cv.txt");
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, "/api/cv/profile-update");
+    assert.equal(options.body, form);
+    assert.equal(options.headers["Content-Type"], undefined);
+    assert.equal(options.headers.Authorization, "Bearer test-token");
+    return new Response(JSON.stringify({ ok: true }));
+  };
+  try {
+    await api("/cv/profile-update", { method: "POST", form });
+  } finally { globalThis.fetch = previousFetch; delete globalThis.localStorage; }
+});
+
+test("an empty upload failure always has a useful message, even without statusText", async () => {
+  const previousFetch = globalThis.fetch;
+  globalThis.localStorage = { getItem: () => "test-token" };
+  globalThis.fetch = async () => new Response("", { status: 503, statusText: "" });
+  try {
+    await assert.rejects(api("/candidate/avatar", { method: "POST", form: new FormData() }),
+      /server could not complete this request/);
+  } finally { globalThis.fetch = previousFetch; delete globalThis.localStorage; }
+});
+
 /* ---------- exit beacon uses the configured API base ---------- */
 import { apiUrl as buildApiUrl, isCrossOriginApi, sendExitBeacon } from "../src/api.js";
 

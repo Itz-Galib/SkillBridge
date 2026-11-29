@@ -18,17 +18,21 @@ const dateLabel = (seconds) => {
 };
 
 /*
- * Upload one or more newer CVs after the profile is confirmed. Each file is
+ * Upload one or more CVs into an editable draft or a confirmed profile. Each file is
  * read on the server in parallel; extracted values are merged into the form
  * as suggestions and nothing is saved until the candidate presses Save.
  */
-export default function CvUpdatePanel({ onSuggestion }) {
+export default function CvUpdatePanel({ onSuggestion, draftMode = false, onBusyChange }) {
   const input = useRef(null);
   const [jobs, setJobs] = useState([]);
   const [documents, setDocuments] = useState([]);
   const [keep, setKeep] = useState(3);
   const [dragging, setDragging] = useState(false);
   const busy = jobs.some((job) => job.state === "reading");
+
+  useEffect(() => {
+    onBusyChange?.(busy);
+  }, [busy, onBusyChange]);
 
   const loadDocuments = useCallback(() => {
     api("/cv/documents")
@@ -72,6 +76,7 @@ export default function CvUpdatePanel({ onSuggestion }) {
         try {
           const form = new FormData();
           form.append("file", job.file);
+          if (draftMode) form.append("draft_mode", "true");
           const result = await api("/cv/profile-update", { method: "POST", form });
           const seconds = ((performance.now() - job.started) / 1000).toFixed(1);
           onSuggestion?.(result.profile || {}, result);
@@ -88,7 +93,7 @@ export default function CvUpdatePanel({ onSuggestion }) {
   };
 
   const pick = (event) => {
-    const files = event.target.files;
+    const files = Array.from(event.target.files || []);
     event.target.value = "";
     uploadFiles(files);
   };
@@ -97,10 +102,10 @@ export default function CvUpdatePanel({ onSuggestion }) {
     <section className="portal-panel cv-update" aria-labelledby="cv-update-title">
       <div className="cv-update-head">
         <div>
-          <h2 id="cv-update-title">Update CV</h2>
+          <h2 id="cv-update-title">Upload & extract CV</h2>
           <p className="muted">
-            Upload a newer CV whenever you need to — up to {MAX_FILES} files at once. We fill the form below with what we
-            find; nothing changes on your profile until you press Save profile.
+            Upload a CV anytime, even after choosing manual entry — up to {MAX_FILES} files at once. We fill empty
+            fields and add new entries without replacing your edits. Review the suggestions, then save your profile.
           </p>
         </div>
         <button type="button" className="btn" disabled={busy} onClick={() => input.current?.click()}>
